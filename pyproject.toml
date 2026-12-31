@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "uv-ws-release"
+version = "0.1.0"
+description = "Zero-dependency topological release planner, pre-flight auditor, and wave-by-wave publisher for uv workspaces"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Hao" }]
+keywords = [
+    "uv",
+    "workspace",
+    "monorepo",
+    "release",
+    "pypi",
+    "publish",
+    "topological-sort",
+    "github-actions",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.scripts]
+uv-ws-release = "uv_ws_release.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/19129211410/uv-ws-release"
+Repository = "https://github.com/19129211410/uv-ws-release"
+Issues = "https://github.com/19129211410/uv-ws-release/issues"
+Changelog = "https://github.com/19129211410/uv-ws-release/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/uv_ws_release"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/uv_ws_release",
+    "/tests",
+    "/action.yml",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/CONTRIBUTING.md",
+    "/SECURITY.md",
+]

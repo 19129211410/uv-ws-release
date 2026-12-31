@@ -1,0 +1,6 @@
+[tool.uv.workspace]
+members = ["packages/*"]
+exclude = ["packages/acme-experimental"]
+
+[tool.uv.sources]
+acme-core = { workspace = true }

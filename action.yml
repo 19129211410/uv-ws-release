@@ -1,0 +1,192 @@
+name: 'uv-ws-release'
+description: 'Topological release planner, pre-flight auditor, and wave-by-wave publisher for uv workspaces'
+branding:
+  icon: 'package'
+  color: 'purple'
+
+inputs:
+  command:
+    description: 'Subcommand to run: plan, check, or publish'
+    required: false
+    default: 'plan'
+  root:
+    description: 'Path to the uv workspace root directory'
+    required: false
+    default: '.'
+  format:
+    description: 'Output format printed to logs: text, json, or markdown'
+    required: false
+    default: 'text'
+  execute:
+    description: 'Set to "true" to run uv build and uv publish (only applies when command is "publish"; defaults to dry-run)'
+    required: false
+    default: 'false'
+  skip-existing:
+    description: 'Skip packages whose version already exists on the registry'
+    required: false
+    default: 'true'
+  wait-index:
+    description: 'Wait between topological waves until published versions are visible on the index'
+    required: false
+    default: 'true'
+  wait-timeout:
+    description: 'Timeout in seconds per package when wait-index is enabled'
+    required: false
+    default: '300'
+  wait-interval:
+    description: 'Polling interval in seconds when wait-index is enabled'
+    required: false
+    default: '5'
+  publish-url:
+    description: 'Optional upload endpoint URL passed to uv publish --publish-url (e.g. https://test.pypi.org/legacy/)'
+    required: false
+    default: ''
+  index-url:
+    description: 'Optional Simple index URL passed to uv publish --check-url (e.g. https://test.pypi.org/simple/)'
+    required: false
+    default: ''
+  index-base:
+    description: 'Registry JSON API base URL for existence checks and polling'
+    required: false
+    default: 'https://pypi.org/pypi'
+  offline:
+    description: 'Set to "true" to skip registry HTTP queries'
+    required: false
+    default: 'false'
+  fail-on-unpinned:
+    description: 'Set to "true" to fail with exit code 2 when unpinned internal sibling dependencies are detected'
+    required: false
+    default: 'false'
+  step-summary:
+    description: 'Set to "true" to append the Markdown wave table to $GITHUB_STEP_SUMMARY'
+    required: false
+    default: 'true'
+  python-version:
+    description: 'Python version (>=3.11) provisioned via uv'
+    required: false
+    default: '3.11'
+  uv-version:
+    description: 'Optional uv version passed to astral-sh/setup-uv'
+    required: false
+    default: ''
+
+outputs:
+  waves-json:
+    description: 'JSON array of topological release waves and their packages'
+    value: ${{ steps.run.outputs.waves-json }}
+  package-count:
+    description: 'Total number of discovered workspace packages'
+    value: ${{ steps.run.outputs.package-count }}
+  unpinned-count:
+    description: 'Number of unpinned internal sibling dependency issues detected'
+    value: ${{ steps.run.outputs.unpinned-count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: ${{ inputs.uv-version }}
+        python-version: ${{ inputs.python-version }}
+
+    # Note: For PyPI OIDC Trusted Publishing with `command: publish` and `execute: "true"`,
+    # grant `permissions: { id-token: write, contents: read }` in the calling workflow job.
+    - name: Run uv-ws-release
+      id: run
+      shell: bash
+      env:
+        ACTION_SRC: ${{ github.action_path }}/src
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_EXECUTE: ${{ inputs.execute }}
+        INPUT_SKIP_EXISTING: ${{ inputs.skip-existing }}
+        INPUT_WAIT_INDEX: ${{ inputs.wait-index }}
+        INPUT_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        INPUT_WAIT_INTERVAL: ${{ inputs.wait-interval }}
+        INPUT_PUBLISH_URL: ${{ inputs.publish-url }}
+        INPUT_INDEX_URL: ${{ inputs.index-url }}
+        INPUT_INDEX_BASE: ${{ inputs.index-base }}
+        INPUT_OFFLINE: ${{ inputs.offline }}
+        INPUT_FAIL_ON_UNPINNED: ${{ inputs.fail-on-unpinned }}
+        INPUT_STEP_SUMMARY: ${{ inputs.step-summary }}
+        INPUT_PYTHON_VERSION: ${{ inputs.python-version }}
+      run: |
+        uv run --no-project --python "$INPUT_PYTHON_VERSION" python - <<'PY'
+        import json
+        import os
+        import sys
+
+        sys.path.insert(0, os.environ["ACTION_SRC"])
+
+        from uv_ws_release.cli import main
+        from uv_ws_release.graph import CycleError, plan_workspace_release
+        from uv_ws_release.workspace import WorkspaceError, discover_workspace
+
+        def as_bool(name: str) -> bool:
+            return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
+
+        command = os.environ.get("INPUT_COMMAND", "plan").strip()
+        if command not in {"plan", "check", "publish"}:
+            print(f"::error::Unsupported uv-ws-release command: {command!r}", file=sys.stderr)
+            raise SystemExit(1)
+
+        root = os.environ.get("INPUT_ROOT", ".") or "."
+        output_file = os.environ.get("GITHUB_OUTPUT", "")
+
+        try:
+            workspace = discover_workspace(root)
+            plan = plan_workspace_release(workspace)
+        except (WorkspaceError, CycleError) as exc:
+            print(f"::error::{exc}", file=sys.stderr)
+            raise SystemExit(1)
+
+        if output_file:
+            waves_json = json.dumps(plan.to_dict()["waves"], separators=(",", ":"))
+            with open(output_file, "a", encoding="utf-8") as fh:
+                fh.write(f"waves-json={waves_json}\n")
+                fh.write(f"package-count={plan.package_count}\n")
+                fh.write(f"unpinned-count={len(plan.unpinned_issues)}\n")
+
+        argv = [command, "--root", root, "--format", os.environ.get("INPUT_FORMAT", "text") or "text"]
+        if as_bool("INPUT_STEP_SUMMARY"):
+            argv.append("--step-summary")
+        if as_bool("INPUT_FAIL_ON_UNPINNED"):
+            argv.append("--fail-on-unpinned")
+
+        if command == "check":
+            index_base = os.environ.get("INPUT_INDEX_BASE", "").strip()
+            if index_base:
+                argv.extend(["--index-base", index_base])
+            if as_bool("INPUT_OFFLINE"):
+                argv.append("--offline")
+        elif command == "publish":
+            if as_bool("INPUT_EXECUTE"):
+                argv.append("--execute")
+            else:
+                argv.append("--dry-run")
+            if as_bool("INPUT_SKIP_EXISTING"):
+                argv.append("--skip-existing")
+            if as_bool("INPUT_WAIT_INDEX"):
+                argv.append("--wait-index")
+            wait_timeout = os.environ.get("INPUT_WAIT_TIMEOUT", "").strip()
+            if wait_timeout:
+                argv.extend(["--wait-timeout", wait_timeout])
+            wait_interval = os.environ.get("INPUT_WAIT_INTERVAL", "").strip()
+            if wait_interval:
+                argv.extend(["--wait-interval", wait_interval])
+            publish_url = os.environ.get("INPUT_PUBLISH_URL", "").strip()
+            if publish_url:
+                argv.extend(["--publish-url", publish_url])
+            index_url = os.environ.get("INPUT_INDEX_URL", "").strip()
+            if index_url:
+                argv.extend(["--index-url", index_url])
+            index_base = os.environ.get("INPUT_INDEX_BASE", "").strip()
+            if index_base:
+                argv.extend(["--index-base", index_base])
+            if as_bool("INPUT_OFFLINE"):
+                argv.append("--offline")
+
+        raise SystemExit(main(argv))
+        PY

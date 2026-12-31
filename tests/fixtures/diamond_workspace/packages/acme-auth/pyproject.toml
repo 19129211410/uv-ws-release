@@ -1,0 +1,10 @@
+[project]
+name = "acme-auth"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "acme-core>=0.1.0",
+]
+
+[tool.uv.sources]
+acme-core = { workspace = true }
