@@ -1,5 +1,7 @@
 # uv-ws-release
 
+English | [简体中文](./README.zh-CN.md)
+
 Zero-dependency Python 3.11+ CLI & GitHub Action for **topological multi-package `uv` workspace release planning, pre-flight auditing, idempotent PyPI/TestPyPI existence checks, and wave-by-wave publishing**.
 
 ## Why uv-ws-release?
